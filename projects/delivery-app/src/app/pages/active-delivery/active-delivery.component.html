@@ -1,0 +1,213 @@
+<div class="page">
+  <div class="page-head">
+    <h1>Active Deliveries</h1>
+    <p>Manage your current deliveries</p>
+  </div>
+
+  @if (loading()) {
+    <div class="spinner-wrap"><div class="spinner"></div></div>
+  } @else if (orders().length === 0) {
+    <div class="empty-state">
+      <span class="material-icons-outlined">delivery_dining</span>
+      <h3>No active deliveries</h3>
+      <p>Accept a delivery request to get started</p>
+    </div>
+  } @else {
+    <div class="deliveries-list">
+      @for (order of orders(); track order.id) {
+        <div class="delivery-card">
+          <!-- Header -->
+          <div class="card-header">
+            <div class="order-id-group">
+              <span class="order-num">#{{ order.order_number }}</span>
+              <span class="earn-label">Earn ₹{{ order.delivery_fee | number:'1.2-2' }}</span>
+            </div>
+            <span class="status-badge status-{{ order.status }}">{{ order.status | titlecase }}</span>
+          </div>
+
+          <!-- Step Tracker -->
+          <div class="status-steps">
+            <div class="status-step" [class.done]="['picked_up','on_the_way','delivered'].includes(order.status)" [class.active]="['placed','confirmed','preparing','ready'].includes(order.status)">
+              <div class="step-dot"></div><span class="step-label">Go to Vendor</span>
+            </div>
+            <div class="step-track" [class.done]="['on_the_way','delivered'].includes(order.status)"></div>
+            <div class="status-step" [class.done]="['on_the_way','delivered'].includes(order.status)" [class.active]="order.status === 'picked_up'">
+              <div class="step-dot"></div><span class="step-label">Picked Up</span>
+            </div>
+            <div class="step-track" [class.done]="order.status === 'delivered'"></div>
+            <div class="status-step" [class.done]="order.status === 'delivered'" [class.active]="order.status === 'on_the_way'">
+              <div class="step-dot"></div><span class="step-label">Delivered</span>
+            </div>
+          </div>
+
+          <!-- Items -->
+          <div class="items-chips">
+            @for (item of order.items.slice(0, 3); track item.id) {
+              <span class="item-chip">{{ item.quantity }}x {{ item.product_name }}</span>
+            }
+            @if (order.items.length > 3) {
+              <span class="item-chip more">+{{ order.items.length - 3 }} more</span>
+            }
+          </div>
+
+          <!-- ════════ PRE-READY & READY: Show pickup OTP + navigate to vendor ════════ -->
+          @if (['placed','confirmed','preparing','ready'].includes(order.status)) {
+            <div class="otp-box">
+              <div class="otp-label">
+                <span class="material-icons-outlined">lock</span>
+                Your Pickup OTP — tell this to the vendor
+              </div>
+              <div class="otp-code">{{ order.pickup_otp || '------' }}</div>
+              <p class="otp-hint">The vendor will enter this OTP to hand over the order</p>
+            </div>
+
+            <div class="action-col">
+              <button class="action-btn map-btn" (click)="navigateToVendor(order)">
+                <span class="material-icons-outlined">near_me</span>
+                Navigate to {{ order.vendor_info?.store_name || order.vendor_name || 'Vendor' }}
+              </button>
+              <button class="action-btn cancel-btn" (click)="cancelAssignment(order)">
+                <span class="material-icons-outlined">cancel</span>
+                Cancel Assignment
+              </button>
+            </div>
+          }
+
+          <!-- ════════ PICKED UP: Navigate to customer ════════ -->
+          @if (order.status === 'picked_up') {
+            <div class="route-visual">
+              <div class="route-line-col">
+                <span class="route-dot dropoff"></span>
+              </div>
+              <div class="route-info-col">
+                <div class="route-point">
+                  <span class="route-label">Deliver to</span>
+                  <span class="route-address">{{ order.delivery_address.address_line1 }}, {{ order.delivery_address.city }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="action-col">
+              <button class="action-btn map-btn" (click)="navigateToCustomer(order)">
+                <span class="material-icons-outlined">navigation</span>
+                Navigate to Customer
+              </button>
+              <button class="action-btn onway-btn" (click)="setOnTheWay(order)">
+                <span class="material-icons-outlined">directions_bike</span>
+                I'm On the Way
+              </button>
+            </div>
+          }
+
+          <!-- ════════ ON THE WAY: Deliver ════════ -->
+          @if (order.status === 'on_the_way') {
+            <div class="action-col">
+              <button class="action-btn map-btn" (click)="navigateToCustomer(order)">
+                <span class="material-icons-outlined">navigation</span>
+                Navigate to Customer
+              </button>
+              <button class="action-btn delivered-btn" (click)="openConfirmModal(order)">
+                <span class="material-icons-outlined">task_alt</span>
+                Complete Delivery
+              </button>
+            </div>
+          }
+        </div>
+      }
+    </div>
+  }
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     DELIVERY COMPLETION MODAL
+     ══════════════════════════════════════════════════════ -->
+@if (confirmModalOrder()) {
+  <div class="modal-overlay" (click)="closeConfirmModal()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Complete Delivery</h3>
+        <button class="modal-close" (click)="closeConfirmModal()">
+          <span class="material-icons-outlined">close</span>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <p class="modal-order-num">Order #{{ confirmModalOrder()!.order_number }}</p>
+
+        <!-- Step 1: Payment QR -->
+        <div class="modal-section">
+          <div class="modal-section-title">
+            <span class="material-icons-outlined">qr_code_2</span>
+            Step 1 — Customer Pays
+          </div>
+          @if (loadingQR()) {
+            <div class="qr-placeholder">
+              <div class="spinner spinner-sm"></div>
+              <span>Loading QR...</span>
+            </div>
+          } @else if (paymentQR()) {
+            <div class="qr-container">
+              <img [src]="paymentQR()!.qr_base64" alt="Payment QR" class="qr-img" />
+              <div class="qr-amount">Amount: ₹{{ paymentQR()!.amount }}</div>
+              <p class="qr-hint">Show this QR to the customer for UPI payment</p>
+            </div>
+          }
+        </div>
+
+        <!-- Step 2: OTP from customer -->
+        <div class="modal-section">
+          <div class="modal-section-title">
+            <span class="material-icons-outlined">pin</span>
+            Step 2 — Get OTP from Customer
+          </div>
+          <input
+            class="form-input"
+            type="text"
+            maxlength="6"
+            inputmode="numeric"
+            placeholder="Enter 6-digit OTP from customer"
+            [value]="confirmOtp()"
+            (input)="confirmOtp.set($any($event.target).value)" />
+          <p class="form-hint">Ask the customer for the OTP shown on their order page.</p>
+        </div>
+
+        <!-- Step 3: Delivery photo -->
+        <div class="modal-section">
+          <div class="modal-section-title">
+            <span class="material-icons-outlined">add_a_photo</span>
+            Step 3 — Take Delivery Photo
+          </div>
+          <label class="photo-upload-area">
+            <input type="file" accept="image/*" capture="environment" (change)="onPhotoSelected($event)" style="display:none" />
+            @if (confirmPhoto()) {
+              <span class="material-icons-outlined photo-icon done">check_circle</span>
+              <span class="photo-label">{{ confirmPhoto()!.name }}</span>
+            } @else {
+              <span class="material-icons-outlined photo-icon">add_a_photo</span>
+              <span class="photo-label">Tap to take photo at customer's location</span>
+            }
+          </label>
+        </div>
+
+        @if (confirmError()) {
+          <div class="modal-error">
+            <span class="material-icons-outlined">error_outline</span>
+            {{ confirmError() }}
+          </div>
+        }
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-cancel-modal" (click)="closeConfirmModal()" [disabled]="confirming()">Cancel</button>
+        <button class="btn-confirm-delivery" (click)="submitDelivery()" [disabled]="confirming()">
+          @if (confirming()) {
+            <span class="spinner spinner-sm"></span> Confirming...
+          } @else {
+            <span class="material-icons-outlined">task_alt</span>
+            Complete Delivery
+          }
+        </button>
+      </div>
+    </div>
+  </div>
+}
